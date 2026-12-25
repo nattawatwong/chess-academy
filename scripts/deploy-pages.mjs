@@ -43,17 +43,30 @@ const build = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-pag
 if (build.status !== 0) process.exit(build.status ?? 1);
 
 // 2. Turn dist/ into a commit on the gh-pages branch without touching main or the working tree.
+//    Treating dist/ as the work-tree root makes its files land at the root of gh-pages
+//    (so index.html is at https://<user>.github.io/<repo>/index.html).
+const gitDir = git(['rev-parse', '--absolute-git-dir']);
 const tmpIndex = path.join(os.tmpdir(), `chess-academy-gh-pages-${process.pid}.index`);
 fs.rmSync(tmpIndex, { force: true });
-const indexEnv = { ...process.env, GIT_INDEX_FILE: tmpIndex };
+const pageEnv = {
+  ...process.env,
+  GIT_DIR: gitDir,
+  GIT_WORK_TREE: DIST,
+  GIT_INDEX_FILE: tmpIndex,
+};
 let commit = '';
 try {
-  execFileSync('git', ['add', '-A', '-f', '.'], { cwd: DIST, env: indexEnv, stdio: 'inherit' });
-  const tree = execFileSync('git', ['write-tree'], { cwd: ROOT, env: indexEnv, encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', DIST, 'add', '-A', '-f', '.'], {
+    env: pageEnv,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const tree = execFileSync('git', ['-C', DIST, 'write-tree'], {
+    env: pageEnv,
+    encoding: 'utf8',
+  }).trim();
   const message = `Deploy static site (${new Date().toISOString()})`;
-  commit = execFileSync('git', ['commit-tree', tree, '-m', message], {
-    cwd: ROOT,
-    env: indexEnv,
+  commit = execFileSync('git', ['-C', DIST, 'commit-tree', tree, '-m', message], {
+    env: pageEnv,
     encoding: 'utf8',
   }).trim();
 } catch (err) {
