@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Chess, type Move, type Square } from 'chess.js';
 import {
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   Circle,
   Clock,
   HelpCircle,
+  Info,
   Lightbulb,
   ListChecks,
   PencilLine,
@@ -24,7 +25,12 @@ import { Modal } from '../components/Modal';
 import { LESSONS, getLesson, getLessonIndex, nextLesson, prevLesson } from '../data/lessons';
 import type { Lesson, MoveStep, QuizStep, ReadStep } from '../data/lesson-types';
 import { LessonIcon } from '../lib/icons';
-import { useLessonProgress, type LessonProgress } from '../lib/progress';
+import {
+  lessonDoneStepIndices,
+  summarizeLessonProgress,
+  useLessonProgress,
+  type LessonProgress,
+} from '../lib/progress';
 import { handleLinkClick, navigate, withBase } from '../lib/router';
 import { playSound, soundForMove } from '../lib/sounds';
 
@@ -414,7 +420,6 @@ function QuizStepView({
 export function LessonPage({ id }: { id: string }) {
   const lesson = getLesson(id);
   const [progressMap, updateProgress] = useLessonProgress();
-  const progressRef = useRef<LessonProgress | undefined>(progressMap[id]);
 
   if (!lesson) {
     return (
@@ -430,19 +435,17 @@ export function LessonPage({ id }: { id: string }) {
     );
   }
 
-  return <LessonWorkspace key={lesson.id} lesson={lesson} progressMap={progressMap} updateProgress={updateProgress} progressRef={progressRef} />;
+  return <LessonWorkspace key={lesson.id} lesson={lesson} progressMap={progressMap} updateProgress={updateProgress} />;
 }
 
 function LessonWorkspace({
   lesson,
   progressMap,
   updateProgress,
-  progressRef,
 }: {
   lesson: Lesson;
   progressMap: Record<string, LessonProgress>;
   updateProgress: (updater: (prev: Record<string, LessonProgress>) => Record<string, LessonProgress>) => void;
-  progressRef: { current: LessonProgress | undefined };
 }) {
   const saved = progressMap[lesson.id];
   const completedBefore = Boolean(saved?.completed);
@@ -450,36 +453,57 @@ function LessonWorkspace({
   const lessonsIndex = getLessonIndex(lesson.id);
   const next = nextLesson(lesson.id);
   const prev = prevLesson(lesson.id);
+  const overall = summarizeLessonProgress(progressMap);
 
   const initialStep = saved && !saved.completed ? Math.min(Math.max(0, saved.step), steps.length - 1) : 0;
-  const initialFurthest = completedBefore ? steps.length : Math.min(Math.max(0, saved?.step ?? 0), steps.length);
   const [stepIdx, setStepIdx] = useState(initialStep);
-  const [furthest, setFurthest] = useState(initialFurthest);
+  const [doneSteps, setDoneSteps] = useState<number[]>(() => lessonDoneStepIndices(lesson, saved));
   const [taskDone, setTaskDone] = useState(false);
   const [showComplete, setShowComplete] = useState(false);
+  const [stepNotice, setStepNotice] = useState<string | null>(null);
 
-  progressRef.current = saved;
   const step = steps[stepIdx];
-  const alreadyDone = completedBefore || stepIdx < furthest;
+  const alreadyDone = completedBefore || doneSteps.includes(stepIdx);
   const isLast = stepIdx === steps.length - 1;
   const canAdvance = step.kind === 'read' || alreadyDone || taskDone;
   const kindMeta = KIND_META[step.kind];
   const KindIcon = kindMeta.icon;
+  const doneCount = completedBefore ? steps.length : doneSteps.length;
+  const progressPct = completedBefore ? 100 : Math.min(99, Math.round((doneCount / steps.length) * 100));
+  const doneAfterCurrent = doneCount + (doneSteps.includes(stepIdx) ? 0 : 1);
+  const remainingSteps = steps.length - doneAfterCurrent;
 
-  const handleTaskDone = useCallback(() => setTaskDone(true), []);
-
-  function persist(nextStep: number, completed: boolean) {
+  function persist(nextStep: number, nextDone: number[], markCompleted = false) {
     updateProgress((prevMap) => {
       const cur = prevMap[lesson.id];
+      const isCompleted = markCompleted || Boolean(cur?.completed);
+      const now = Date.now();
+      const sortedDone = isCompleted
+        ? steps.map((_, i) => i)
+        : Array.from(new Set(nextDone)).sort((a, b) => a - b);
       return {
         ...prevMap,
         [lesson.id]: {
-          step: nextStep,
-          completed: completed || Boolean(cur?.completed),
-          completedAt: completed ? cur?.completedAt ?? Date.now() : cur?.completedAt,
+          step: isCompleted ? steps.length : Math.max(0, Math.min(steps.length - 1, nextStep)),
+          completed: isCompleted,
+          completedAt: isCompleted ? cur?.completedAt ?? now : cur?.completedAt,
+          completedSteps: sortedDone,
+          updatedAt: now,
         },
       };
     });
+  }
+
+  function markStepDone(index: number) {
+    if (doneSteps.includes(index)) return;
+    const nextDone = [...doneSteps, index].sort((a, b) => a - b);
+    setDoneSteps(nextDone);
+    if (!completedBefore) persist(stepIdx, nextDone);
+  }
+
+  function handleTaskDone() {
+    setTaskDone(true);
+    markStepDone(stepIdx);
   }
 
   function goToStep(target: number) {
@@ -488,18 +512,29 @@ function LessonWorkspace({
     playSound('click');
     setStepIdx(clamped);
     setTaskDone(false);
-    if (!completedBefore && clamped > furthest) {
-      setFurthest(clamped);
-      progressRef.current = { step: clamped, completed: false };
-      persist(clamped, false);
-    }
+    setStepNotice(null);
+    if (!completedBefore) persist(clamped, doneSteps);
   }
 
   function finishLesson() {
+    const finalDone = doneSteps.includes(stepIdx) ? doneSteps : [...doneSteps, stepIdx].sort((a, b) => a - b);
+    if (!completedBefore && finalDone.length < steps.length) {
+      const missing = steps.findIndex((_, i) => !finalDone.includes(i));
+      setDoneSteps(finalDone);
+      setStepIdx(missing);
+      setTaskDone(false);
+      setStepNotice(
+        `เยี่ยมมาก! ยังเหลืออีก ${steps.length - finalDone.length} ขั้นตอนที่ยังไม่ได้ทำ — ระบบพามาที่ขั้นที่ ${missing + 1} ให้แล้ว`,
+      );
+      persist(missing, finalDone);
+      playSound('click');
+      return;
+    }
     playSound('win');
-    setFurthest(steps.length);
-    progressRef.current = { step: steps.length, completed: true, completedAt: saved?.completedAt ?? Date.now() };
-    persist(steps.length, true);
+    const all = steps.map((_, i) => i);
+    setDoneSteps(all);
+    setStepNotice(null);
+    persist(steps.length, all, true);
     setShowComplete(true);
   }
 
@@ -510,18 +545,14 @@ function LessonWorkspace({
       return;
     }
     const nextIdx = stepIdx + 1;
+    const nextDone = doneSteps.includes(stepIdx) ? doneSteps : [...doneSteps, stepIdx].sort((a, b) => a - b);
     playSound('click');
+    setDoneSteps(nextDone);
     setStepIdx(nextIdx);
     setTaskDone(false);
-    if (!completedBefore && nextIdx > furthest) {
-      setFurthest(nextIdx);
-      progressRef.current = { step: nextIdx, completed: false };
-      persist(nextIdx, false);
-    }
+    setStepNotice(null);
+    if (!completedBefore) persist(nextIdx, nextDone);
   }
-
-  const progressPct = completedBefore ? 100 : Math.round(((stepIdx + (canAdvance ? 1 : 0)) / steps.length) * 100);
-  const viewedPct = Math.round(((stepIdx + (alreadyDone ? 1 : 0)) / steps.length) * 100);
 
   let stepView: ReactNode;
   if (step.kind === 'read') {
@@ -567,11 +598,13 @@ function LessonWorkspace({
         </div>
         <div className="lesson-header-progress">
           <div className="lesson-header-progress-top">
-            <span>ความคืบหน้าในบทนี้</span>
-            <strong>{completedBefore ? 100 : Math.max(viewedPct, progressPct)}%</strong>
+            <span>
+              ทำแล้ว {doneCount} จาก {steps.length} ขั้นตอน
+            </span>
+            <strong>{progressPct}%</strong>
           </div>
           <div className="progress">
-            <div className="progress-fill" style={{ width: `${completedBefore ? 100 : Math.max(viewedPct, progressPct)}%` }} />
+            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
         </div>
       </header>
@@ -588,17 +621,36 @@ function LessonWorkspace({
           <p className="card-title lesson-side-title">
             <ListChecks size={16} /> ขั้นตอนในบทนี้
           </p>
+          <div className="lesson-side-progress">
+            <div className="lesson-side-progress-top">
+              <span>
+                ทำแล้ว {doneCount} จาก {steps.length} ขั้นตอน
+              </span>
+              <strong>{progressPct}%</strong>
+            </div>
+            <div className="lesson-step-segments" aria-hidden="true">
+              {steps.map((_, i) => (
+                <span
+                  key={i}
+                  className={`lesson-step-seg ${completedBefore || doneSteps.includes(i) ? 'is-done' : ''} ${
+                    i === stepIdx ? 'is-current' : ''
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
           <ol className="lesson-step-list">
             {steps.map((s, i) => {
               const meta = KIND_META[s.kind];
               const Icon = meta.icon;
               const isCurrent = i === stepIdx;
-              const isDone = completedBefore || i < furthest || (isCurrent && canAdvance);
+              const isDone = completedBefore || doneSteps.includes(i);
               return (
                 <li key={i}>
                   <button
                     type="button"
-                    className={`lesson-step-btn ${isCurrent ? 'is-current' : ''} ${isDone && !isCurrent ? 'is-done' : ''}`}
+                    className={`lesson-step-btn ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''}`}
+                    aria-current={isCurrent ? 'step' : undefined}
                     onClick={() => goToStep(i)}
                   >
                     <span className={`lesson-step-state tone-${meta.tone}`}>
@@ -652,6 +704,13 @@ function LessonWorkspace({
             <h2 className="step-title">{step.title}</h2>
           </div>
 
+          {stepNotice && (
+            <div className="lesson-step-notice" role="status">
+              <Info size={17} />
+              <p>{stepNotice}</p>
+            </div>
+          )}
+
           {stepView}
 
           <div className="lesson-footer">
@@ -665,8 +724,13 @@ function LessonWorkspace({
             </button>
             <div className="lesson-footer-mid">
               {!canAdvance && <span className="muted small">ทำขั้นตอนนี้ให้สำเร็จก่อนจึงจะไปต่อได้</span>}
-              {canAdvance && isLast && !completedBefore && (
+              {canAdvance && isLast && !completedBefore && remainingSteps === 0 && (
                 <span className="muted small">คุณทำครบทุกขั้นตอนแล้ว — กดเพื่อจบบทเรียน</span>
+              )}
+              {canAdvance && isLast && !completedBefore && remainingSteps > 0 && (
+                <span className="muted small">
+                  ยังเหลืออีก {remainingSteps} ขั้นตอน — กดจบบทเรียนแล้วระบบจะพาไปขั้นที่ยังไม่ได้ทำ
+                </span>
               )}
             </div>
             <button type="button" className="btn btn-primary" onClick={advance} disabled={!canAdvance}>
@@ -693,6 +757,19 @@ function LessonWorkspace({
           <p className="lesson-complete-text">
             เยี่ยมมาก! คุณผ่านครบทั้ง {steps.length} ขั้นตอนของบทนี้แล้ว ความรู้เหล่านี้จะติดตัวไปทุกเกมที่คุณเล่น
           </p>
+          <div className="lesson-complete-summary">
+            <div className="lesson-complete-summary-top">
+              <span>ความคืบหน้ารวมของหลักสูตร</span>
+              <strong>{overall.percent}%</strong>
+            </div>
+            <div className="progress">
+              <div className="progress-fill" style={{ width: `${overall.percent}%` }} />
+            </div>
+            <p>
+              เรียนจบแล้ว {overall.completedLessons}/{overall.totalLessons} บท • ทำแล้ว {overall.completedSteps}/
+              {overall.totalSteps} ขั้นตอน
+            </p>
+          </div>
           <div className="lesson-complete-actions">
             {next ? (
               <a

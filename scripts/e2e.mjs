@@ -265,6 +265,123 @@ async function run() {
     assert.deepEqual(errors, []);
   });
 
+  /* ---------- 2b. Lesson progress system ---------- */
+  await step('ความคืบหน้าบทเรียน: บันทึกรายขั้น แสดงในหน้าหลักสูตร/หน้าแรก และรองรับข้อมูลรูปแบบเก่า', async () => {
+    const { page, errors } = await openPage();
+    const flat = (s) => s.replace(/\s+/g, ' ').trim();
+    await page.goto(`${BASE}/learn/board-basics`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.lesson-stage');
+    const next = page.locator('.lesson-footer .btn-primary');
+    const sideCount = page.locator('.lesson-side-progress-top span');
+    const headerCount = page.locator('.lesson-header-progress-top span');
+    const sideDone = () => page.locator('.lesson-side-progress .lesson-step-seg.is-done').count();
+
+    assert.match(flat(await sideCount.innerText()), /ทำแล้ว 0 จาก 6 ขั้นตอน/);
+    assert.equal(await sideDone(), 0);
+
+    // Finish step 1 (read) → progress should be saved per step.
+    await next.click();
+    await page.waitForSelector('.quiz-question');
+    assert.match(flat(await sideCount.innerText()), /ทำแล้ว 1 จาก 6 ขั้นตอน/);
+    assert.match(flat(await headerCount.innerText()), /ทำแล้ว 1 จาก 6 ขั้นตอน/);
+    assert.equal(await sideDone(), 1);
+    assert.match(await page.locator('.lesson-header-progress-top strong').innerText(), /17%/);
+    const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), PREFIX + 'lesson-progress');
+    assert.deepEqual(saved?.['board-basics']?.completedSteps, [0], 'ต้องบันทึกขั้นที่ทำแล้วเป็นรายขั้น');
+    assert.equal(saved?.['board-basics']?.step, 1);
+    assert.equal(saved?.['board-basics']?.completed, false);
+
+    // Reload → resume at step 2 with saved progress intact.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.quiz-question');
+    assert.match(flat(await sideCount.innerText()), /ทำแล้ว 1 จาก 6 ขั้นตอน/);
+
+    // Jump to the last step, solve it, then press finish: must route to the first unfinished step.
+    await page.locator('.lesson-step-btn').nth(5).click();
+    await page.waitForSelector('.step-title:has-text("เปิดเกมด้วยเบี้ย")');
+    await sq(page, 'e2').click();
+    await sq(page, 'e4').click();
+    await page.waitForSelector('.lesson-feedback.tone-ok', { timeout: 6000 });
+    await page.waitForFunction(() => {
+      const b = document.querySelector('.lesson-footer .btn-primary');
+      return b && !b.disabled && /จบบทเรียน/.test(b.textContent || '');
+    });
+    await next.click();
+    await page.waitForSelector('.lesson-step-notice');
+    assert.match(flat(await page.locator('.lesson-step-notice').innerText()), /ยังเหลืออีก 4 ขั้นตอน/);
+    assert.equal(await page.locator('.lesson-complete').count(), 0, 'ยังไม่ครบทุกขั้นตอนต้องยังไม่จบบทเรียน');
+    assert.match(flat(await page.locator('.step-counter').innerText()), /ขั้นตอนที่ 2 จาก 6/);
+    assert.match(flat(await sideCount.innerText()), /ทำแล้ว 2 จาก 6 ขั้นตอน/);
+    assert.equal(await sideDone(), 2);
+
+    // Learn page dashboard reflects partial progress.
+    await page.goto(`${BASE}/learn`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.lesson-card');
+    assert.match(flat(await page.locator('.learn-overview-title').innerText()), /เรียนจบแล้ว 0 จาก 11 บทเรียน/);
+    assert.match(await page.locator('.learn-overview-pct').innerText(), /3%/);
+    const statText = flat(await page.locator('.learn-progress-stats').innerText());
+    assert.match(statText, /0\/11 บทที่เรียนจบ/);
+    assert.match(statText, /1 บทที่กำลังเรียน/);
+    assert.match(statText, /2\/73 ขั้นตอนที่ทำแล้ว/);
+    const firstModule = page.locator('.learn-module').first();
+    const firstModuleProgress = flat(await firstModule.locator('.learn-module-progress').innerText());
+    assert.match(firstModuleProgress, /0\/5 บท • กำลังเรียน 1/);
+    assert.match(firstModuleProgress, /ทำแล้ว 2\/34 ขั้นตอน • 6%/);
+    const firstCard = firstModule.locator('.lesson-card').first();
+    assert.match((await firstCard.getAttribute('class')) || '', /is-started/);
+    const firstCardText = flat(await firstCard.innerText());
+    assert.match(firstCardText, /ขั้นที่ 2 จาก 6 • ทำแล้ว 2 ขั้นตอน/);
+    assert.match(firstCardText, /33%/);
+    assert.equal(await firstCard.locator('.lesson-step-seg.is-done').count(), 2);
+    assert.equal(await firstCard.locator('.lesson-step-seg').count(), 6);
+    assert.match(flat(await page.locator('.learn-resume').innerText()), /ขั้นที่ 2 จาก 6 • ทำแล้ว 2 ขั้นตอน/);
+    assert.match(flat(await page.locator('.page-actions .btn-primary').innerText()), /เรียนต่อ บทที่ 1 • ขั้นที่ 2/);
+
+    // Home page reflects the same partial progress.
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.hero-title');
+    assert.match(flat(await page.locator('.hero-actions .btn-primary').innerText()), /เรียนต่อ: กระดานและเป้าหมายของเกม/);
+    const note = flat(await page.locator('.hero-progress-note').innerText());
+    assert.match(note, /เรียนจบแล้ว 0\/11 บท • ทำแล้ว 2\/73 ขั้นตอน/);
+    assert.match(note, /บทที่ค้างไว้: กระดานและเป้าหมายของเกม \(ขั้นที่ 2\)/);
+    assert.match(flat(await page.locator('.module-lesson-row.is-started').first().innerText()), /ขั้นที่ 2\/6/);
+
+    // Legacy saved shape (step + completed only, no completedSteps/updatedAt) must keep working.
+    await page.evaluate((k) => {
+      localStorage.setItem(
+        k + 'lesson-progress',
+        JSON.stringify({
+          'board-basics': { step: 3, completed: false },
+          'pawn-knight': { step: 7, completed: true, completedAt: 1700000000000 },
+        }),
+      );
+    }, PREFIX);
+    await page.goto(`${BASE}/learn`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.lesson-card');
+    assert.match(flat(await page.locator('.learn-overview-title').innerText()), /เรียนจบแล้ว 1 จาก 11 บทเรียน/);
+    assert.match(await page.locator('.learn-overview-pct').innerText(), /14%/);
+    const legacyStats = flat(await page.locator('.learn-progress-stats').innerText());
+    assert.match(legacyStats, /1\/11 บทที่เรียนจบ/);
+    assert.match(legacyStats, /1 บทที่กำลังเรียน/);
+    assert.match(legacyStats, /10\/73 ขั้นตอนที่ทำแล้ว/);
+    const legacyModule = page.locator('.learn-module').first();
+    const legacyModuleProgress = flat(await legacyModule.locator('.learn-module-progress').innerText());
+    assert.match(legacyModuleProgress, /1\/5 บท • กำลังเรียน 1/);
+    assert.match(legacyModuleProgress, /ทำแล้ว 10\/34 ขั้นตอน • 29%/);
+    const legacyFirstCard = legacyModule.locator('.lesson-card').first();
+    assert.match(flat(await legacyFirstCard.innerText()), /ขั้นที่ 4 จาก 6 • ทำแล้ว 3 ขั้นตอน/);
+    assert.match(flat(await legacyFirstCard.innerText()), /50%/);
+    const legacyDoneCard = legacyModule.locator('.lesson-card').nth(1);
+    assert.match((await legacyDoneCard.getAttribute('class')) || '', /is-done/);
+    assert.match(flat(await legacyDoneCard.innerText()), /เรียนจบครบ 7 ขั้นตอน/);
+    assert.match(flat(await legacyDoneCard.innerText()), /100%/);
+    assert.equal(await legacyDoneCard.locator('.lesson-step-seg.is-done').count(), 7);
+    assert.match(flat(await page.locator('.learn-resume').innerText()), /ขั้นที่ 4 จาก 6 • ทำแล้ว 3 ขั้นตอน/);
+    assert.match(flat(await page.locator('.page-actions .btn-primary').innerText()), /เรียนต่อ บทที่ 1 • ขั้นที่ 4/);
+    await page.waitForTimeout(200);
+    assert.deepEqual(errors, []);
+  });
+
   /* ---------- 3. Puzzle flow ---------- */
   await step('โจทย์ tactic: ขอคำใบ้ → เดินถูก → ขึ้นสถานะสำเร็จและบันทึกสถิติ', async () => {
     const { page, errors } = await openPage();

@@ -465,9 +465,15 @@
 .module-lesson-info small {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 2px 4px;
   font-size: 11.5px;
   color: var(--muted);
+  line-height: 1.45;
+}
+.module-lesson-row.is-started .module-lesson-num {
+  background: var(--gold-soft);
+  color: var(--gold-strong);
 }
 .module-lesson-chev {
   color: var(--muted-2);
@@ -653,6 +659,88 @@
   font-size: 13.5px;
   line-height: 1.7;
 }
+.learn-progress-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.learn-progress-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(236, 228, 208, 0.035);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.learn-progress-stat strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+.learn-progress-stat span {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.learn-resume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 15px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.learn-resume:hover {
+  background: rgba(224, 177, 94, 0.2);
+  border-color: var(--gold-strong);
+}
+.learn-resume-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(224, 177, 94, 0.2);
+  color: var(--gold-strong);
+}
+.learn-resume-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.45;
+}
+.learn-resume-text small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.learn-resume-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.learn-resume-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold-strong);
+  white-space: nowrap;
+}
 .learn-overview-stats {
   display: flex;
   flex-direction: column;
@@ -744,6 +832,13 @@
   color: var(--text-2);
   margin-bottom: 8px;
 }
+.learn-module-progress-note {
+  display: block;
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
 .lesson-card-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -825,13 +920,60 @@
   gap: 5px;
 }
 .lesson-card-progress {
-  margin-top: 12px;
+  margin-top: 14px;
 }
-.lesson-card-progress small {
-  display: block;
-  margin-top: 6px;
+.lesson-card-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.lesson-card-progress-top span {
+  min-width: 0;
+}
+.lesson-card-progress-top strong {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 700;
   color: var(--gold-strong);
+}
+.lesson-step-segments {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.lesson-step-seg {
+  flex: 1;
+  height: 6px;
+  min-width: 3px;
+  border-radius: 999px;
+  background: rgba(236, 228, 208, 0.09);
+  transition: background 0.3s ease;
+}
+.lesson-step-seg.is-current {
+  background: rgba(224, 177, 94, 0.36);
+}
+.lesson-step-seg.is-done {
+  background: linear-gradient(90deg, #c9963f, #f0c476);
+}
+.lesson-card.is-done .lesson-step-seg.is-done {
+  background: linear-gradient(90deg, #4f9f77, #8fd7b0);
+}
+.lesson-card.is-done .lesson-card-progress-top strong,
+.lesson-card.is-done .lesson-card-cta {
+  color: #8fd7b0;
+}
+.lesson-card.is-done .lesson-card-icon {
+  background: var(--green-soft);
+  border-color: rgba(116, 195, 154, 0.3);
+  color: #8fd7b0;
+}
+.lesson-card.is-started .lesson-card-icon {
+  background: rgba(224, 177, 94, 0.2);
 }
 .lesson-card-foot {
   margin-top: 14px;
@@ -959,6 +1101,27 @@
   font-size: 13.5px;
   color: var(--text-2);
 }
+.lesson-side-progress {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: rgba(236, 228, 208, 0.035);
+  border: 1px solid var(--line);
+}
+.lesson-side-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lesson-side-progress-top strong {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--gold-strong);
+}
 .lesson-step-list {
   list-style: none;
   margin: 12px 0 0;
@@ -1013,6 +1176,13 @@
 }
 .lesson-step-btn.is-current .lesson-step-state {
   background: rgba(224, 177, 94, 0.2);
+}
+.lesson-step-btn.is-done .lesson-step-state {
+  background: rgba(116, 195, 154, 0.13);
+  color: #8fd7b0;
+}
+.lesson-step-btn.is-done.is-current .lesson-step-state {
+  background: rgba(116, 195, 154, 0.2);
 }
 .lesson-step-label {
   display: flex;
@@ -1103,6 +1273,24 @@
   font-size: clamp(19px, 2vw, 23px);
   font-weight: 700;
   line-height: 1.4;
+}
+.lesson-step-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.lesson-step-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--gold-strong);
 }
 
 .lesson-step-grid {
@@ -1372,6 +1560,36 @@
   color: var(--muted);
   font-size: 14.5px;
   line-height: 1.75;
+}
+.lesson-complete-summary {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(236, 228, 208, 0.035);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.lesson-complete-summary-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lesson-complete-summary-top strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-strong);
+}
+.lesson-complete-summary .progress {
+  margin-top: 8px;
+}
+.lesson-complete-summary p {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
 }
 .lesson-complete-actions {
   display: flex;
@@ -1803,6 +2021,18 @@
   }
   .lesson-stage {
     padding: 18px 16px;
+  }
+  .learn-progress-stat {
+    padding: 8px 10px;
+  }
+  .learn-progress-stat strong {
+    font-size: 15px;
+  }
+  .learn-resume {
+    flex-wrap: wrap;
+  }
+  .learn-resume-go {
+    margin-left: auto;
   }
   .lesson-footer {
     flex-wrap: wrap;

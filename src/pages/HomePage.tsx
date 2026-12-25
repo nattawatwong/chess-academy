@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   ArrowRight,
@@ -22,8 +22,10 @@ import { PUZZLES } from '../data/puzzles';
 import { LessonIcon } from '../lib/icons';
 import { AI_LEVELS } from '../lib/levels';
 import {
-  completedLessonCount,
+  getLessonProgressInfo,
+  pickResumeTarget,
   solvedPuzzleCount,
+  summarizeLessonProgress,
   useLessonProgress,
   usePlayStats,
   usePuzzleProgress,
@@ -159,21 +161,18 @@ export function HomePage() {
   const [puzzleProgress] = usePuzzleProgress();
   const [playStats] = usePlayStats();
 
-  const doneLessons = completedLessonCount(lessonProgress);
+  const overview = summarizeLessonProgress(lessonProgress);
   const donePuzzles = solvedPuzzleCount(puzzleProgress);
+  const resume = pickResumeTarget(lessonProgress);
+  const nextUp = resume.lesson;
 
-  const nextUp = useMemo(() => {
-    const inProgress = LESSONS.find((l) => {
-      const p = lessonProgress[l.id];
-      return p && !p.completed && p.step > 0;
-    });
-    if (inProgress) return inProgress;
-    return LESSONS.find((l) => !lessonProgress[l.id]?.completed) ?? LESSONS[0];
-  }, [lessonProgress]);
-
-  const nextUpProgress = lessonProgress[nextUp.id];
-  const resume = Boolean(nextUpProgress && !nextUpProgress.completed && nextUpProgress.step > 0);
-  const heroCta = resume ? `เรียนต่อ: ${nextUp.title}` : doneLessons > 0 ? 'ทบทวนบทแรก' : 'เริ่มเรียนบทแรก';
+  const heroCta = resume.continuing
+    ? `เรียนต่อ: ${nextUp.title}`
+    : overview.completedLessons === overview.totalLessons
+      ? 'ทบทวนบทแรก'
+      : overview.completedLessons > 0
+        ? `เรียนบทถัดไป: ${nextUp.title}`
+        : 'เริ่มเรียนบทแรก';
   const heroTo = `/learn/${nextUp.id}`;
 
   const backendReady = status.state === 'ready';
@@ -230,9 +229,11 @@ export function HomePage() {
               <span>ระดับ AI</span>
             </div>
           </div>
-          {(doneLessons > 0 || donePuzzles > 0 || playStats.games > 0) && (
+          {(overview.started || donePuzzles > 0 || playStats.games > 0) && (
             <p className="hero-progress-note">
-              ความคืบหน้าของคุณ: เรียนแล้ว {doneLessons}/{LESSONS.length} บท • แก้โจทย์แล้ว {donePuzzles}/{PUZZLES.length} ข้อ
+              ความคืบหน้าของคุณ: เรียนจบแล้ว {overview.completedLessons}/{overview.totalLessons} บท • ทำแล้ว{' '}
+              {overview.completedSteps}/{overview.totalSteps} ขั้นตอน • แก้โจทย์แล้ว {donePuzzles}/{PUZZLES.length} ข้อ
+              {resume.continuing ? ` • บทที่ค้างไว้: ${resume.lesson.title} (ขั้นที่ ${resume.info.currentStep + 1})` : ''}
               {playStats.games > 0 ? ` • เล่นกับ AI แล้ว ${playStats.games} เกม` : ''}
             </p>
           )}
@@ -303,24 +304,31 @@ export function HomePage() {
                 <p className="module-preview-desc">{mod.description}</p>
                 <ul className="module-preview-list">
                   {lessons.map((lesson) => {
-                    const p = lessonProgress[lesson.id];
+                    const info = getLessonProgressInfo(lesson, lessonProgress[lesson.id]);
                     const globalIdx = LESSONS.findIndex((l) => l.id === lesson.id);
                     return (
                       <li key={lesson.id}>
                         <a
                           href={withBase(`/learn/${lesson.id}`)}
-                          className={`module-lesson-row ${p?.completed ? 'is-done' : ''}`}
+                          className={`module-lesson-row ${
+                            info.status === 'completed' ? 'is-done' : info.status === 'in-progress' ? 'is-started' : ''
+                          }`}
                           onClick={(e) => handleLinkClick(e, `/learn/${lesson.id}`)}
                         >
-                          <span className="module-lesson-num">{p?.completed ? <BadgeCheck size={17} /> : globalIdx + 1}</span>
+                          <span className="module-lesson-num">
+                            {info.status === 'completed' ? <BadgeCheck size={17} /> : globalIdx + 1}
+                          </span>
                           <span className="module-lesson-info">
                             <strong>{lesson.title}</strong>
                             <small>
                               <Clock size={12} /> {lesson.minutes} นาที • {lesson.steps.length} ขั้นตอน
+                              {info.status === 'in-progress'
+                                ? ` • ทำแล้ว ${info.doneCount}/${info.totalSteps} (${info.percent}%)`
+                                : ''}
                             </small>
                           </span>
-                          {p && !p.completed && p.step > 0 ? (
-                            <span className="pill pill-gold pill-tiny">กำลังเรียน</span>
+                          {info.status === 'in-progress' ? (
+                            <span className="pill pill-gold pill-tiny">ขั้นที่ {info.currentStep + 1}/{info.totalSteps}</span>
                           ) : (
                             <ChevronRight size={16} className="module-lesson-chev" />
                           )}
