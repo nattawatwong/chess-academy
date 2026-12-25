@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.local
+.vite/
+
+# Native Stockfish binary (~100 MB): download it with `npm run fetch-engine`
+# (the GPL license and AUTHORS files in engine/ ARE tracked)
+engine/*.exe
+engine/stockfish
+engine/*.zip
+engine/*.tar.gz
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.*

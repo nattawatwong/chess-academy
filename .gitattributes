@@ -1,0 +1,9 @@
+# Normalize text files to LF in the repository (works on Windows, macOS, Linux)
+* text=auto eol=lf
+
+# Binary assets
+*.wasm binary
+*.woff2 binary
+*.png binary
+*.jpg binary
+*.ico binary
